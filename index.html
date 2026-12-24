@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>עולם וירטואלי - דיסקורד</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: #1e272e;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    canvas {
+      border: 4px solid #ffa801;
+      border-radius: 12px;
+      background: linear-gradient(to bottom, #4bcffa 0%, #4bcffa 55%, #0fbcf9 55%, #0fbcf9 70%, #ffdd59 70%, #ffdd59 100%);
+      cursor: pointer;
+      max-width: 95vw;
+      max-height: 80vh;
+    }
+    #chat-bar {
+      margin-top: 10px;
+      display: flex;
+      gap: 8px;
+      width: 95vw;
+      max-width: 800px;
+    }
+    input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 16px;
+    }
+    button {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      background-color: #ffa801;
+      color: white;
+      font-weight: bold;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:hover { background-color: #ff9f1a; }
+  </style>
+</head>
+<body>
+
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <div id="chat-bar">
+    <input type="text" id="chatInput" placeholder="כתוב הודעה שתופיע מעל הראש..." maxlength="40">
+    <button onclick="sendMessage()">שלח</button>
+  </div>
+
+  <!-- טעינת ספריית המולטיפלייר וה-SDK של דיסקורד -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module">
+    import { DiscordSDK } from "https://esm.sh";
+    
+    // אתחול ה-SDK של דיסקורד (עובד גם מחוץ לדיסקורד לבדיקות)
+    try {
+      const discordSdk = new DiscordSDK("1562518522314358875");
+      await discordSdk.ready();
+      console.log("Discord SDK מחובר!");
+    } catch (e) {
+      console.log("רץ במצב דפדפן רגיל");
+    }
+  </script>
+
+  <script>
+    const socket = io();
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const chatInput = document.getElementById('chatInput');
+
+    let players = {};
+
+    // קבלת מצב השחקנים מהשרת
+    socket.on('currentPlayers', (serverPlayers) => { players = serverPlayers; });
+    socket.on('newPlayer', (data) => { players[data.id] = data.player; });
+    socket.on('playerMoved', (data) => {
+      if (players[data.id]) {
+        players[data.id].targetX = data.x;
+        players[data.id].targetY = data.y;
+      }
+    });
+    socket.on('playerChat', (data) => {
+      if (players[data.id]) {
+        players[data.id].message = data.message;
+      }
+    });
+    socket.on('playerDisconnected', (id) => { delete players[id]; });
+
+    // לחיצה על המסך להזזת הדמות
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const x = (e.clientX - rect.left) * scaleX;
+      const y = (e.clientY - rect.top) * scaleY;
+
+      // הגבלת תנועה לאזור החוף והמים בלבד
+      if (y > 270) {
+        socket.emit('move', { x, y });
+      }
+    });
+
+    // שליחת הודעת צ'אט
+    function sendMessage() {
+      const text = chatInput.value.trim();
+      if (text) {
+        socket.emit('chatMessage', text);
+        chatInput.value = '';
+      }
+    }
+    chatInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+    // לולאת ציור המשחק (60 פריימים בשנייה)
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // ציור שמש פשוטה ברקע
+      ctx.fillStyle = '#ffdd59';
+      ctx.beginPath();
+      ctx.arc(700, 80, 40, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ציור כל השחקנים
+      for (let id in players) {
+        let p = players[id];
+        
+        // תנועה חלקה לעבר היעד
+        if (p.targetX !== undefined) {
+          p.x += (p.targetX - p.x) * 0.1;
+          p.y += (p.targetY - p.y) * 0.1;
+        }
+
+        // גוף הדמות (אווטאר בסיסי)
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 20, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // עיניים
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(p.x - 6, p.y - 23, 4, 0, Math.PI * 2);
+        ctx.arc(p.x + 6, p.y - 23, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // שם השחקן מתחת לדמות
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 13px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.name, p.x, p.y + 15);
+
+        // בועת דיבור מעל הראש
+        if (p.message) {
+          ctx.font = '14px Arial';
+          const textWidth = ctx.measureText(p.message).width;
+          ctx.fillStyle = 'white';
+          ctx.fillRect(p.x - textWidth/2 - 8, p.y - 68, textWidth + 16, 24);
+          ctx.strokeStyle = '#333';
+          ctx.strokeRect(p.x - textWidth/2 - 8, p.y - 68, textWidth + 16, 24);
+          
+          ctx.fillStyle = 'black';
+          ctx.fillText(p.message, p.x, p.y - 51);
+        }
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    gameLoop();
+  </script>
+</body>
+</html>
