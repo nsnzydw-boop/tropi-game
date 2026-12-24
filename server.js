@@ -7,12 +7,15 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-// טעינת הקובץ index.html ישירות מאותו מקום (ללא תיקיית public)
+// קוד סודי להפעלת הזרקור (רק למי שיודע את הקוד)
+const ADMIN_CODE = "עידו1";
+
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
 const players = {};
+let spotlightActive = false;
 
 io.on('connection', (socket) => {
   players[socket.id] = {
@@ -48,6 +51,24 @@ io.on('connection', (socket) => {
         }
       }, 5000);
     }
+  });
+
+  // הפעלת זרקור אקראי (רק עם קוד אדמין תקין)
+  socket.on('triggerSpotlight', (code) => {
+    if (code !== ADMIN_CODE || spotlightActive) return;
+
+    const playerIds = Object.keys(players);
+    if (playerIds.length === 0) return;
+
+    spotlightActive = true;
+    const winnerId = playerIds[Math.floor(Math.random() * playerIds.length)];
+
+    io.emit('startSpotlight', { winnerId });
+
+    setTimeout(() => {
+      spotlightActive = false;
+      io.emit('stopSpotlight');
+    }, 9000);
   });
 
   socket.on('disconnect', () => {
