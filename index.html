@@ -83,6 +83,9 @@
     const chatInput = document.getElementById('chatInput');
 
     let players = {};
+        const avatarImg = new Image();
+    avatarImg.src = 'הhttps://media.discordapp.net/attachments/1524512447736844318/1524512556843139273/gdfgdnfjert.png?ex=6b2e2935&is=6b2cd7b5&hm=e4f0f8a268088797b8db3b0fdb1c4714f42c393cb412733fff54e4718cae5e42&format=webp&quality=lossless&width=400&height=640.png';
+
 
     // קבלת מצב השחקנים מהשרת
     socket.on('currentPlayers', (serverPlayers) => { players = serverPlayers; });
