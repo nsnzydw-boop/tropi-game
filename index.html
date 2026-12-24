@@ -18,9 +18,7 @@
     canvas {
       border: 4px solid #ffa801;
       border-radius: 12px;
-           background-image: url('https://media.discordapp.net/attachments/1568199734408249374/1568199735704158228/background_4.png?ex=6b2e3b50&is=6b2ce9d0&hm=3274d501f9bc54830def7a37bd5de3b7b865f139d89920934e71787dec64aeb2&format=webp&quality=lossless&width=1280&height=576');
-      background-size: cover;
-
+      background: linear-gradient(to bottom, #4bcffa 0%, #4bcffa 55%, #0fbcf9 55%, #0fbcf9 70%, #ffdd59 70%, #ffdd59 100%);
       cursor: pointer;
       max-width: 95vw;
       max-height: 80vh;
@@ -40,16 +38,18 @@
       font-size: 16px;
     }
     button {
-      padding: 10px 20px;
+      padding: 10px 18px;
       border-radius: 8px;
       border: none;
       background-color: #ffa801;
       color: white;
       font-weight: bold;
-      font-size: 16px;
+      font-size: 15px;
       cursor: pointer;
     }
     button:hover { background-color: #ff9f1a; }
+    #spotlightBtn { background-color: #575fcf; }
+    #spotlightBtn:hover { background-color: #3c40c6; }
   </style>
 </head>
 <body>
@@ -59,20 +59,16 @@
   <div id="chat-bar">
     <input type="text" id="chatInput" placeholder="כתוב הודעה שתופיע מעל הראש..." maxlength="40">
     <button onclick="sendMessage()">שלח</button>
+    <button id="spotlightBtn" onclick="requestSpotlight()">🔦 זרקור</button>
   </div>
 
-  <!-- טעינת ספריית המולטיפלייר וה-SDK של דיסקורד -->
   <script src="/socket.io/socket.io.js"></script>
   <script type="module">
     import { DiscordSDK } from "https://esm.sh";
-    
     try {
-      const discordSdk = new DiscordSDK("1562518522314358875");
+      const discordSdk = new DiscordSDK("1496116007880757259");
       await discordSdk.ready();
-      console.log("Discord SDK מחובר!");
-    } catch (e) {
-      console.log("רץ במצב דפדפן רגיל");
-    }
+    } catch (e) {}
   </script>
 
   <script>
@@ -82,12 +78,19 @@
     const chatInput = document.getElementById('chatInput');
 
     let players = {};
+    let adminCode = localStorage.getItem('tropiAdminCode') || '';
 
-    // טעינת תמונת הדמות החדשה
+    let spotlightState = {
+      active: false,
+      targetId: null,
+      winnerId: null,
+      isSpinning: false
+    };
+    let spinInterval = null;
+
     const avatarImg = new Image();
-    avatarImg.src = 'https://media.discordapp.net/attachments/1524512447736844318/1524513048260513943/weiqweq.png?ex=6b2e29aa&is=6b2cd82a&hm=d6cfdf8a2cf27b580c9775b4a667d62887e68412da6b8a44f90e4f06f97a8bad&format=webp&quality=lossless&width=400&height=640';
+    avatarImg.src = 'https://discordapp.net';
 
-    // קבלת מצב השחקנים מהשרת
     socket.on('currentPlayers', (serverPlayers) => { players = serverPlayers; });
     socket.on('newPlayer', (data) => { players[data.id] = data.player; });
     socket.on('playerMoved', (data) => {
@@ -103,7 +106,42 @@
     });
     socket.on('playerDisconnected', (id) => { delete players[id]; });
 
-    // לחיצה על המסך להזזת הדמות
+    socket.on('startSpotlight', (data) => {
+      spotlightState.active = true;
+      spotlightState.winnerId = data.winnerId;
+      spotlightState.isSpinning = true;
+
+      clearInterval(spinInterval);
+      spinInterval = setInterval(() => {
+        const ids = Object.keys(players);
+        if (ids.length > 0) {
+          spotlightState.targetId = ids[Math.floor(Math.random() * ids.length)];
+        }
+      }, 150);
+
+      setTimeout(() => {
+        clearInterval(spinInterval);
+        spotlightState.isSpinning = false;
+        spotlightState.targetId = spotlightState.winnerId;
+      }, 4000);
+    });
+
+    socket.on('stopSpotlight', () => {
+      clearInterval(spinInterval);
+      spotlightState.active = false;
+      spotlightState.targetId = null;
+    });
+
+    function requestSpotlight() {
+      if (!adminCode) {
+        const entered = prompt("הזן קוד אדמין להפעלת זרקור:");
+        if (!entered) return;
+        adminCode = entered;
+        localStorage.setItem('tropiAdminCode', adminCode);
+      }
+      socket.emit('triggerSpotlight', adminCode);
+    }
+
     canvas.addEventListener('click', (e) => {
       const rect = canvas.getBoundingClientRect();
       const scaleX = canvas.width / rect.width;
@@ -116,7 +154,6 @@
       }
     });
 
-    // שליחת הודעת צ'אט
     function sendMessage() {
       const text = chatInput.value.trim();
       if (text) {
@@ -128,21 +165,53 @@
       if (e.key === 'Enter') sendMessage();
     });
 
-    // לולאת ציור המשחק (60 פריימים בשנייה)
+    function drawSpotlightBeam(targetPlayer) {
+      if (!targetPlayer) return;
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const gradient = ctx.createLinearGradient(targetPlayer.x, 0, targetPlayer.x, targetPlayer.y + 10);
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      gradient.addColorStop(1, 'rgba(255, 255, 220, 0.35)');
+
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.moveTo(targetPlayer.x - 14, 0);
+      ctx.lineTo(targetPlayer.x + 14, 0);
+      ctx.lineTo(targetPlayer.x + 48, targetPlayer.y);
+      ctx.lineTo(targetPlayer.x - 48, targetPlayer.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 220, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(targetPlayer.x, targetPlayer.y, 48, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!spotlightState.isSpinning) {
+        ctx.fillStyle = '#ffdd59';
+        ctx.font = 'bold 22px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('🎉 הזרקור נבחר: ' + targetPlayer.name + ' 🎉', canvas.width / 2, 40);
+      }
+    }
+
     function gameLoop() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      
-      // ציור כל השחקנים
+      ctx.fillStyle = '#ffdd59';
+      ctx.beginPath();
+      ctx.arc(700, 80, 40, 0, Math.PI * 2);
+      ctx.fill();
+
       for (let id in players) {
         let p = players[id];
-        
         if (p.targetX !== undefined) {
           p.x += (p.targetX - p.x) * 0.1;
           p.y += (p.targetY - p.y) * 0.1;
         }
 
-        // ציור הדמות החדשה (בפרופורציה מתאימה 56x90)
         if (avatarImg.complete && avatarImg.naturalWidth > 0) {
           ctx.drawImage(avatarImg, p.x - 28, p.y - 88, 56, 90);
         } else {
@@ -152,13 +221,11 @@
           ctx.fill();
         }
 
-        // שם השחקן מתחת לדמות
         ctx.fillStyle = '#000';
         ctx.font = 'bold 13px Arial';
         ctx.textAlign = 'center';
         ctx.fillText(p.name, p.x, p.y + 18);
 
-        // בועת דיבור מעל הראש
         if (p.message) {
           ctx.font = '14px Arial';
           const textWidth = ctx.measureText(p.message).width;
@@ -166,10 +233,13 @@
           ctx.fillRect(p.x - textWidth/2 - 8, p.y - 122, textWidth + 16, 24);
           ctx.strokeStyle = '#333';
           ctx.strokeRect(p.x - textWidth/2 - 8, p.y - 122, textWidth + 16, 24);
-          
           ctx.fillStyle = 'black';
           ctx.fillText(p.message, p.x, p.y - 105);
         }
+      }
+
+      if (spotlightState.active && spotlightState.targetId && players[spotlightState.targetId]) {
+        drawSpotlightBeam(players[spotlightState.targetId]);
       }
 
       requestAnimationFrame(gameLoop);
